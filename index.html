@@ -1,0 +1,479 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Loan Navigator Chatbot</title>
+    <!-- Load Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        /* Custom styles for the chat interface */
+        #chat-container {
+            height: 70vh; /* Visible height */
+            min-height: 400px;
+            max-height: 800px;
+            overflow-y: auto;
+            scroll-behavior: smooth;
+        }
+        /* Dark Mode adjustments for messages and inputs */
+        .bot-message {
+            background-color: #4b5563; /* Gray-600 for contrast on dark background */
+            color: white;
+            border-radius: 0.75rem;
+            border-top-left-radius: 0;
+        }
+        .user-message {
+            background-color: #2563eb; /* Blue-600 */
+            color: white;
+            border-radius: 0.75rem;
+            border-bottom-right-radius: 0;
+        }
+        .chat-button {
+            transition: all 0.2s;
+            cursor: pointer;
+        }
+        .chat-button:hover {
+            transform: translateY(-1px);
+            box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -2px rgba(0, 0, 0, 0.1);
+        }
+        /* Style for Scrollbar */
+        #chat-container::-webkit-scrollbar {
+            width: 8px;
+        }
+        #chat-container::-webkit-scrollbar-thumb {
+            background-color: #6b7280; /* Gray-500 */
+            border-radius: 10px;
+        }
+        #chat-container::-webkit-scrollbar-track {
+            background: #1f2937; /* Dark background track */
+        }
+    </style>
+</head>
+<body class="bg-gray-900 min-h-screen font-sans flex items-center justify-center p-4 sm:p-6">
+
+    <div class="max-w-xl w-full bg-gray-800 text-white shadow-2xl rounded-2xl overflow-hidden">
+        
+        <!-- Header -->
+        <header class="bg-indigo-700 text-white p-4 flex items-center justify-between rounded-t-2xl">
+            <h1 class="text-xl font-bold flex items-center">
+                <svg class="w-6 h-6 mr-2" fill="none" stroke="currentColor" viewBox="0 0 24 24" xmlns="http://www.w3.org/2000/svg"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 12l2 2l4-4m6 2a9 9 0 11-18 0a9 9 0 0118 0z"></path></svg>
+                Loan Navigator
+            </h1>
+            <span class="text-sm font-light">Online & Ready</span>
+        </header>
+
+        <!-- Chat History -->
+        <div id="chat-container" class="p-4 space-y-4">
+            <!-- Initial messages will be inserted here by JavaScript -->
+        </div>
+
+        <!-- Input Area -->
+        <div class="p-4 border-t border-gray-700 bg-gray-900 flex flex-col space-y-2">
+            <!-- Input field for manual text input (used for numbers/custom questions) -->
+            <input type="text" id="user-input" placeholder="Type a number, amount, or question..."
+                   class="w-full p-3 bg-gray-700 text-white border border-gray-600 rounded-xl focus:ring-blue-500 focus:border-blue-500 transition duration-150"
+                   onkeydown="if (event.key === 'Enter') processManualInput()">
+            
+            <!-- Dynamic button area for multiple choice options -->
+            <div id="option-buttons" class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                <!-- Buttons will be rendered here -->
+            </div>
+            
+            <button id="send-button" onclick="processManualInput()"
+                    class="w-full p-3 bg-blue-600 text-white font-semibold rounded-xl hover:bg-blue-700 transition duration-150 shadow-md chat-button">
+                Send
+            </button>
+        </div>
+
+    </div>
+
+    <script>
+        // --- Core Chat State ---
+        let conversationState = 'main_menu';
+        let userData = {};
+        const chatContainer = document.getElementById('chat-container');
+        const userInput = document.getElementById('user-input');
+        const optionButtonsContainer = document.getElementById('option-buttons');
+
+        // Helper function to convert text to a clean numerical value, handling currency symbols
+        const cleanNumber = (text) => {
+            if (typeof text === 'string') {
+                return parseFloat(text.replace(/[^0-9.]/g, ''));
+            }
+            return parseFloat(text);
+        };
+        
+        // Helper function for Rupee formatting (INR)
+        const formatRupee = (value) => {
+            return new Intl.NumberFormat('en-IN', {
+                style: 'currency',
+                currency: 'INR',
+                minimumFractionDigits: 0,
+                maximumFractionDigits: 2
+            }).format(value);
+        };
+
+        // --- UI Rendering Functions ---
+
+        /** Appends a bot message to the chat container. */
+        const appendBotMessage = (text) => {
+            const messageElement = document.createElement('div');
+            messageElement.className = 'flex justify-start';
+            // Added text-white to bot message div for dark mode contrast
+            messageElement.innerHTML = `
+                <div class="max-w-3/4 p-3 bot-message text-white shadow-sm whitespace-pre-wrap">
+                    ${text}
+                </div>
+            `;
+            chatContainer.appendChild(messageElement);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        };
+
+        /** Appends a user message to the chat container. */
+        const appendUserMessage = (text) => {
+            const messageElement = document.createElement('div');
+            messageElement.className = 'flex justify-end';
+            messageElement.innerHTML = `
+                <div class="max-w-3/4 p-3 user-message shadow-md whitespace-pre-wrap">
+                    ${text}
+                </div>
+            `;
+            chatContainer.appendChild(messageElement);
+            chatContainer.scrollTop = chatContainer.scrollHeight;
+        };
+
+        /** Renders clickable buttons for choices. */
+        const renderOptions = (options) => {
+            optionButtonsContainer.innerHTML = ''; // Clear existing buttons
+            options.forEach((option, index) => {
+                const button = document.createElement('button');
+                const buttonText = typeof option === 'string' ? option : option.text;
+                const buttonValue = typeof option === 'string' ? option : option.value;
+                
+                // Dark mode styling for buttons
+                button.className = 'chat-button p-2 text-sm bg-gray-700 text-white rounded-xl font-medium border border-gray-600 hover:bg-blue-600 transition duration-150';
+                button.textContent = buttonText;
+                button.onclick = () => handleChoice(buttonValue, buttonText);
+                optionButtonsContainer.appendChild(button);
+            });
+            // Hide the text input/send button when options are present
+            userInput.style.display = 'none';
+            document.getElementById('send-button').style.display = 'none';
+        };
+
+        /** Clears options and shows the manual input field. */
+        const showManualInput = (placeholderText = "Type your answer and press Enter or Send...") => {
+            optionButtonsContainer.innerHTML = '';
+            userInput.style.display = 'block';
+            document.getElementById('send-button').style.display = 'block';
+            userInput.placeholder = placeholderText;
+            userInput.focus();
+        };
+
+        /** Processes a button click choice. */
+        const handleChoice = (value, display) => {
+            appendUserMessage(display);
+            handleUserInput(value);
+        };
+
+        /** Processes the manual text input from the field. */
+        const processManualInput = () => {
+            const text = userInput.value.trim();
+            if (text === '') return;
+            
+            appendUserMessage(text);
+            userInput.value = '';
+            handleUserInput(text);
+        };
+
+        // --- Chat Logic ---
+
+        const startChat = () => {
+            // Reset state and data on restart
+            conversationState = 'main_menu';
+            userData = {};
+            appendBotMessage("Welcome! I'm **Loan Navigator**, here to simplify your loan journey. I can help you with paperwork, policies, or even just calculating an EMI. **What is your main goal right now?**");
+            renderOptions([
+                { text: '1. Start My Application Prep', value: 'prep' },
+                { text: '2. Ask About Loan Policies', value: 'policies' },
+                { text: '3. Calculate My Payment (EMI)', value: 'emi' }
+            ]);
+        };
+
+        // --- EMI Calculator Functions ---
+
+        /** Calculates EMI using the formula: E = P * r * (1 + r)^n / ((1 + r)^n - 1) */
+        const calculateEMI = (principal, annualRate, years) => {
+            const monthlyRate = (annualRate / 100) / 12;
+            const totalMonths = years * 12;
+
+            if (monthlyRate === 0) {
+                return principal / totalMonths; // Simple division for 0%
+            }
+
+            const powerFactor = Math.pow(1 + monthlyRate, totalMonths);
+            const emi = principal * monthlyRate * powerFactor / (powerFactor - 1);
+            return emi;
+        };
+
+        // --- Conversation State Machine ---
+
+        const handleUserInput = (input) => {
+            try {
+                const numInput = cleanNumber(input);
+
+                if (input.toLowerCase() === 'restart') {
+                    startChat();
+                    return;
+                }
+
+                switch (conversationState) {
+                    case 'main_menu':
+                        if (input === 'prep') {
+                            conversationState = 'prep_loan_type';
+                            appendBotMessage("Great! Application prep it is. Are you applying for a **Personal Loan, Home Loan, or Business Loan**?");
+                            renderOptions(['Personal Loan', 'Home Loan', 'Business Loan']);
+                        } else if (input === 'policies') {
+                            conversationState = 'policies_select';
+                            handlePolicySelection();
+                        } else if (input === 'emi') {
+                            conversationState = 'emi_amount';
+                            appendBotMessage("Let's run the numbers! Please enter your desired **Loan Amount** in Rupees (e.g., 500000).");
+                            showManualInput("Enter amount in ₹...");
+                        } else {
+                            appendBotMessage("Please select one of the numbered options or type 'restart'.");
+                            startChat(); 
+                        }
+                        break;
+
+                    // --- Application Prep Flow ---
+
+                    case 'prep_loan_type':
+                        userData.loanType = input;
+                        conversationState = 'prep_employment';
+                        appendBotMessage(`Got it, a **${input}**. And are you a **Salaried Employee** or **Self-Employed**?`);
+                        renderOptions(['Salaried Employee', 'Self-Employed']);
+                        break;
+
+                    case 'prep_employment':
+                        userData.employment = input;
+                        handleDocumentChecklist();
+                        break;
+
+                    // --- EMI Calculator Flow ---
+
+                    case 'emi_amount':
+                        if (isNaN(numInput) || numInput <= 0) {
+                            appendBotMessage("Hmm, that doesn't look like a valid amount. Please enter your desired **Loan Amount** in figures (e.g., 500000).");
+                            return;
+                        }
+                        userData.loanAmount = numInput;
+                        conversationState = 'emi_rate';
+                        appendBotMessage(`Okay, ${formatRupee(numInput)}. What is the approximate **Annual Interest Rate** you've been quoted (e.g., 10.5)?`);
+                        showManualInput("Enter annual rate (e.g., 10.5)...");
+                        break;
+
+                    case 'emi_rate':
+                        if (isNaN(numInput) || numInput < 0 || numInput > 50) { // Basic sanity check
+                            appendBotMessage("Please enter a realistic annual interest rate percentage (e.g., 10.5).");
+                            return;
+                        }
+                        userData.annualRate = numInput;
+                        conversationState = 'emi_tenure';
+                        appendBotMessage(`And how many **Years** do you want to repay the loan over (e.g., 5)?`);
+                        showManualInput("Enter tenure in years...");
+                        break;
+
+                    case 'emi_tenure':
+                        if (isNaN(numInput) || numInput < 1 || numInput > 30) {
+                            appendBotMessage("Please enter a valid tenure in years (usually between 1 and 30).");
+                            return;
+                        }
+                        userData.tenureYears = numInput;
+                        showManualInput("Type 'Send' to confirm, or enter a new value.");
+                        
+                        const emi = calculateEMI(userData.loanAmount, userData.annualRate, userData.tenureYears);
+                        const totalInterest = (emi * (userData.tenureYears * 12)) - userData.loanAmount;
+
+                        const formattedLoanAmount = formatRupee(userData.loanAmount);
+                        const formattedEMI = formatRupee(emi);
+                        const formattedTotalInterest = formatRupee(totalInterest);
+
+                        appendBotMessage(`Based on ${formattedLoanAmount} at ${userData.annualRate}% for ${userData.tenureYears} years:
+                            \n* Your estimated **Monthly EMI** is: **${formattedEMI}**
+                            \n* Total interest paid will be: ${formattedTotalInterest}
+                            \n\nWhat would you like to do next?`);
+
+                        conversationState = 'post_emi';
+                        renderOptions(['Try a different tenure', 'Go back to main menu']);
+                        break;
+                    
+                    case 'post_emi':
+                        if (input.toLowerCase().includes('tenure')) {
+                            conversationState = 'emi_tenure'; // Go back to tenure prompt
+                            appendBotMessage("Let's adjust the tenure. What is the new number of **Years** you want to repay the loan over?");
+                            showManualInput("Enter new tenure in years...");
+                        } else {
+                            startChat();
+                        }
+                        break;
+
+                    // --- Policies Flow ---
+                    case 'policies_select':
+                        handlePolicyResponse(input);
+                        break;
+
+                    case 'prep_post_checklist':
+                        handlePrepPostChecklist(input);
+                        break;
+                        
+                    default:
+                        // This case handles unexpected state values
+                        appendBotMessage("I seem to have lost my place! Let's restart the conversation.");
+                        startChat();
+                }
+            } catch (error) {
+                console.error("Chatbot Error:", error);
+                // Graceful failure: inform the user and reset
+                appendBotMessage("Oops! Something went wrong in my logic. I recommend restarting the chat to clear the error.");
+                startChat();
+            }
+        };
+
+
+        // --- Specialized Handlers ---
+
+        const handleDocumentChecklist = () => {
+            const loan = userData.loanType;
+            const emp = userData.employment;
+            let list = '';
+
+            // Rule-based document generation
+            if (loan === 'Personal Loan') {
+                list += '1. Identity Proof (Aadhar/Passport)\n2. Address Proof (Utility Bill)\n3. PAN Card\n';
+                if (emp === 'Salaried Employee') {
+                    list += '4. Last 3 Months Salary Slips\n5. Last 6 Months Bank Statements\n6. Form 16 / Latest ITR';
+                } else { // Self-Employed
+                    list += '4. Last 2 Years Income Tax Returns (ITR)\n5. Business Bank Statements (Last 1 Year)\n6. Proof of Business Existence (GST Reg/Shop Act)';
+                }
+            } else if (loan === 'Home Loan') {
+                list += '1. Application Form & KYC Docs\n2. Income/Employment Proof (as above)\n3. Property Documents (Sale Deed, Occupancy Certificate)\n4. Bank Account Statements';
+            } else { // Fallback for Business Loan / Other
+                list += '1. KYC Documents (ID, Address)\n2. Financial Statements (P&L, Balance Sheet)\n3. Business Registration Proof';
+            }
+
+            appendBotMessage(`**Perfect!** Based on a **${loan}** for a **${emp}**, here is your **Mandatory Document Checklist**:\n\n${list}\n\n**What's next?** I can define any of these documents for you, or we can move on.`);
+            
+            conversationState = 'prep_post_checklist';
+            renderOptions([
+                'Tell me about Form 16',
+                'What is a P&L Statement?',
+                'I am ready to upload!',
+                'Go back to main menu'
+            ]);
+        };
+
+        const handlePolicySelection = () => {
+             appendBotMessage("What policy topic is confusing you? I can break down the jargon.");
+             renderOptions([
+                { text: '1. Fees & Charges (Hidden Costs)', value: 'fees' },
+                { text: '2. Interest Rates (Fixed vs. Floating)', value: 'interest' },
+                { text: '3. Pre-Payment Rules (Foreclosure)', value: 'prepay' },
+                { text: '4. Credit Score Basics', value: 'credit' },
+                { text: '5. Back to main menu', value: 'main_menu' }
+            ]);
+        };
+
+        const handlePolicyResponse = (topic) => {
+            let response = '';
+            let options = [];
+
+            switch (topic) {
+                case 'fees':
+                    response = "For standard personal loans, there are two main fees: **Processing Fee** (1-3% of the loan amount, deducted up-front) and **Late Payment Fee** (around ₹500 + GST, applied after 7 days overdue).";
+                    options = ['What is a Processing Fee?', 'What is GST?', 'Back to Policy Topics'];
+                    break;
+                case 'interest':
+                    response = "A **Fixed Rate** stays the same for the life of the loan. A **Floating Rate** changes when the bank's benchmark rate changes, meaning your EMI can go up or down.";
+                    options = ['Pros and cons of Fixed Rate', 'Pros and cons of Floating Rate', 'Back to Policy Topics'];
+                    break;
+                case 'prepay':
+                    response = "Pre-payment rules dictate when and how you can pay off your loan early. Most banks impose a **lock-in period** (e.g., 6-12 months) and a **foreclosure penalty** (e.g., 2% of the outstanding principal).";
+                    options = ['Explain the Lock-in Period', 'Is the penalty negotiable?', 'Back to Policy Topics'];
+                    break;
+                case 'credit':
+                    response = "Your **Credit Score (FICO/CIBIL)** is a 3-digit number representing your creditworthiness. Scores above **750** typically qualify you for the lowest rates. Lower scores mean higher risk, and thus higher interest rates.";
+                    options = ['How to improve my score', 'What is the acceptable score?', 'Back to Policy Topics'];
+                    break;
+                case 'main_menu':
+                    startChat();
+                    return;
+                case 'Back to Policy Topics':
+                case 'What is a Processing Fee?':
+                case 'What is GST?':
+                case 'Pros and cons of Fixed Rate': // Placeholder for deeper dive, returning to main policy options
+                case 'Pros and cons of Floating Rate':
+                case 'Explain the Lock-in Period':
+                case 'Is the penalty negotiable?':
+                case 'How to improve my score':
+                case 'What is the acceptable score?':
+                    handlePolicySelection();
+                    return;
+                default:
+                    response = "I'm sorry, I don't have a canned response for that specific sub-question, but I can take you back to the main topics.";
+                    options = ['Back to Policy Topics', 'Go back to main menu'];
+                    break;
+            }
+
+            appendBotMessage(response + "\n\nWhat would you like to do now?");
+            renderOptions(options);
+            conversationState = 'policies_select'; // Keep in policy loop
+        };
+
+        const handlePrepPostChecklist = (choice) => {
+            if (choice === 'Go back to main menu') {
+                startChat();
+                return;
+            } else if (choice === 'I am ready to upload!') {
+                 appendBotMessage("Fantastic! When you are ready, please visit the bank's secure application portal. We have ensured all your documents and details are correctly prepared. Good luck! (Type 'restart' to begin a new journey)");
+                 conversationState = 'default';
+                 showManualInput("Type 'restart' to begin again.");
+                 return;
+            } else if (choice.includes('Form 16')) {
+                appendBotMessage("Form 16 is a certificate issued by an employer to an employee, confirming that tax has been deducted from the employee's salary and deposited with the government. It's proof of income and tax paid.");
+            } else if (choice.includes('P&L Statement')) {
+                appendBotMessage("A Profit & Loss (P&L) Statement is a financial report that summarizes the revenues, costs, and expenses incurred during a specific period. It's crucial for self-employed applicants to prove business profitability.");
+            } else {
+                 appendBotMessage("I didn't quite catch that. Please select one of the options below to continue or go back.");
+            }
+            // After defining, offer options again and maintain state
+            conversationState = 'prep_post_checklist';
+            renderOptions([
+                'Tell me about Form 16',
+                'What is a P&L Statement?',
+                'I am ready to upload!',
+                'Go back to main menu'
+            ]);
+        }
+
+        // --- Initialization ---
+
+        // Attach event listener to the manual input field for Enter key
+        userInput.addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                processManualInput();
+            }
+        });
+
+        // Initialize the chat when the page loads
+        document.addEventListener('DOMContentLoaded', startChat);
+        // Fallback: Check if the DOM is already loaded and start immediately if so
+        if (document.readyState === 'complete' || document.readyState === 'interactive') {
+            if (conversationState === 'main_menu') {
+                startChat();
+            }
+        }
+
+    </script>
+</body>
+</html>
